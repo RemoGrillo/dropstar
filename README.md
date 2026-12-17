@@ -1,10 +1,37 @@
-# Dropstar
+<p align="center">
+  <img src="share/icons/hicolor/scalable/apps/io.github.remogrillo.dropstar.svg" width="112" alt="Dropstar">
+</p>
 
-A tray app for [ds4](https://github.com/antirez/ds4) (DwarfStar), antirez's engine for running large language models
-locally. Turn ds4 on and off, pick which model it loads, and see at a glance what the machine is doing: GPU, GPU
-memory, CPU, RAM, power.
+<h1 align="center">Dropstar</h1>
 
-<img src="share/icons/hicolor/scalable/apps/io.github.remogrillo.dropstar.svg" width="96" align="right" alt="">
+<p align="center">
+  A tray app for <a href="https://github.com/antirez/ds4">ds4</a> (DwarfStar), antirez's engine for running large
+  language models locally.<br>
+  Turn ds4 on and off, pick the model it loads, and see what the machine is doing.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/RemoGrillo/dropstar?color=5ec8ff" alt="License: GPL-3.0"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk&amp;logoColor=white" alt="GTK 4">
+  <img src="https://img.shields.io/badge/Linux-Wayland-FCC624?logo=linux&amp;logoColor=black" alt="Linux, Wayland">
+  <img src="https://img.shields.io/badge/Arch%20Linux-1793D1?logo=archlinux&amp;logoColor=white" alt="Arch Linux">
+  <img src="https://img.shields.io/badge/GPU-AMD%20ROCm-ED1C24?logo=amd&amp;logoColor=white" alt="AMD ROCm">
+  <a href="https://github.com/antirez/ds4"><img src="https://img.shields.io/badge/for-ds4%20(DwarfStar)-0b1022" alt="for ds4"></a>
+  <a href="https://github.com/RemoGrillo/dropstar/commits/main"><img src="https://img.shields.io/github/last-commit/RemoGrillo/dropstar" alt="Last commit"></a>
+</p>
+
+<p align="center">
+  <img src="docs/popup-ready.png" width="390" alt="The popup with ds4 ready: Qwen4 35B-A3B loaded, GPU at 93%, ds4 using 25 GiB of GPU memory">
+  &nbsp;
+  <img src="docs/popup-loading.png" width="390" alt="The popup while ds4 loads the model">
+</p>
+
+<p align="center">
+  <img src="docs/tray-states.png" width="752" alt="The tray icon: off, loading, ready, generating, error, another ds4 running">
+</p>
+
+<p align="center"><sub>Real data, Qwen4 35B-A3B on a Strix Halo laptop (Radeon 8060S, 64 GB), balanced power profile.</sub></p>
 
 The name and the icon come from the Droplet (水滴), the Trisolaran probe of Liu Cixin's *The Dark Forest*: a
 mirror-smooth teardrop that falls through the solar system like a star. It also keeps ds4's initials, D·S.
@@ -24,8 +51,9 @@ StatusNotifierItem tray.
   the API address and start at login.
 - While ds4 works, the popup and the tooltip show what it is doing: reading the prompt (with progress) or
   generating, with the speed in tokens per second.
-- Warns when a model needs more GPU memory than the system allows, and when another ds4 process is already using
-  the GPU.
+- Warns when a model needs more GPU memory than the system allows, when there is not enough free RAM to load it
+  (on an APU the GPU memory is system RAM), and when another ds4 process is already using the GPU. If ds4 runs out
+  of memory anyway, it says so plainly instead of showing ROCm's last log line.
 
 ## How it runs ds4
 
@@ -80,6 +108,8 @@ Then tick *Start at login* in the menu.
 - On an APU the model lives in GTT, the part of system RAM the GPU may map: by default half of the RAM. The popup's
   *GPU memory* graph is that limit. Bigger models or contexts need it raised (`ttm.pages_limit` on the kernel command
   line), see ds4's `STRIXHALO.md`.
+- Short on RAM? `extra_args = ["--prefill-chunk", "1024"]` shrinks ds4's prefill buffers from about 6 GiB to 1 GiB
+  (Qwen4 35B-A3B: 23.8 GiB planned instead of 28.9), at the cost of slower reading of long prompts.
 - On laptops the *balanced* profile may cap the SoC's power (about 20 W on a Lenovo Yoga with Strix Halo, with the GPU
   stuck near 1 GHz): *performance* roughly doubles ds4's speed.
 - Dropstar reads `/proc`, `/sys` and D-Bus only: no network, no telemetry. The battery comes from UPower, so Dropstar
