@@ -73,18 +73,28 @@ def gib_text(b):
 
 
 class Meter(Gtk.DrawingArea):
-    """A title, its value, and the recent history as a filled line graph."""
+    """A title, its value, and the recent history as a filled line graph. Optionally a threshold: a dashed line
+    across the graph, the part of the graph above it in red, and a caption below (red when the threshold is
+    exceeded)."""
+
+    RED = "#ff4d5e"
+    HEIGHT, CAPTION = 50, 17
 
     def __init__(self, title, color):
         super().__init__()
         self.title, self.color = title, color
         self.text, self.points = "", []
-        self.set_content_height(50)
+        self.threshold, self.caption, self.over = None, "", False
+        self.set_content_height(self.HEIGHT)
         self.set_hexpand(True)
         self.set_draw_func(self.draw)
 
-    def set(self, text, points):
+    def set(self, text, points, threshold=None, caption="", over=False):
+        """threshold: 0..1 on the graph's scale, or None."""
+        if bool(caption) != bool(self.caption):
+            self.set_content_height(self.HEIGHT + (self.CAPTION if caption else 0))
         self.text, self.points = text, points
+        self.threshold, self.caption, self.over = threshold, caption, over
         self.queue_draw()
 
     def draw(self, _area, cr, w, h):
@@ -100,38 +110,72 @@ class Meter(Gtk.DrawingArea):
         cr.set_source_rgba(0.906, 0.918, 0.941, 0.72)
         cr.move_to(w - tw, 0)
         PangoCairo.show_layout(cr, layout)
-        top, bottom = 20, h - 2
+        top, bottom = 20, h - 2 - (self.CAPTION if self.caption else 0)
         gh = bottom - top
         cr.set_source_rgba(1, 1, 1, 0.045)
         self.rounded(cr, 0, top, w, gh, 6)
         cr.fill()
+        if self.caption:
+            layout = self.create_pango_layout(None)
+            layout.set_markup(f'<span size="small">{GLib.markup_escape_text(self.caption)}</span>', -1)
+            layout.set_ellipsize(Pango.EllipsizeMode.END)
+            layout.set_width(int(w * Pango.SCALE))
+            cr.set_source_rgba(*(rgba("#ff8a95") if self.over else (0.906, 0.918, 0.941, 0.55)))
+            cr.move_to(0, bottom + 3)
+            PangoCairo.show_layout(cr, layout)
+
+        def y_of(p):
+            return bottom - max(0.0, min(1.0, p or 0.0)) * (gh - 3)
+
+        y_t = y_of(self.threshold) if self.threshold is not None else None
         pts = [p for p in self.points if p is not None]
-        if len(self.points) < 2 or not pts:
-            return
-        n = len(self.points)
-        step = w / (HISTORY - 1)
-        x0 = w - (n - 1) * step
-        coords = [(x0 + i * step, bottom - max(0.0, min(1.0, p or 0.0)) * (gh - 3)) for i, p in enumerate(self.points)]
-        cr.save()
-        self.rounded(cr, 0, top, w, gh, 6)
-        cr.clip()
-        cr.move_to(coords[0][0], bottom)
-        for x, y in coords:
-            cr.line_to(x, y)
-        cr.line_to(coords[-1][0], bottom)
-        cr.close_path()
-        cr.set_source_rgba(*rgba(self.color, 0.22))
-        cr.fill()
-        cr.move_to(*coords[0])
-        for x, y in coords[1:]:
-            cr.line_to(x, y)
-        cr.set_source_rgba(*rgba(self.color, 0.95))
-        cr.set_line_width(1.6)
-        cr.stroke()
-        cr.restore()
-        cr.arc(coords[-1][0] - 2, coords[-1][1], 2.4, 0, 6.2832)
-        cr.set_source_rgba(*rgba(self.color))
-        cr.fill()
+        if len(self.points) >= 2 and pts:
+            n = len(self.points)
+            step = w / (HISTORY - 1)
+            x0 = w - (n - 1) * step
+            coords = [(x0 + i * step, y_of(p)) for i, p in enumerate(self.points)]
+            cr.save()
+            self.rounded(cr, 0, top, w, gh, 6)
+            cr.clip()
+            # below the threshold in the meter's colour, above it in red
+            bands = [(top, gh, self.color)] if y_t is None else [(y_t, bottom - y_t, self.color), (top, y_t - top, self.RED)]
+            for y, bh, color in bands:
+                cr.save()
+                cr.rectangle(0, y, w, bh)
+                cr.clip()
+                cr.move_to(coords[0][0], bottom)
+                for x, y2 in coords:
+                    cr.line_to(x, y2)
+                cr.line_to(coords[-1][0], bottom)
+                cr.close_path()
+                cr.set_source_rgba(*rgba(color, 0.22 if color == self.color else 0.4))
+                cr.fill()
+                cr.move_to(*coords[0])
+                for x, y2 in coords[1:]:
+                    cr.line_to(x, y2)
+                cr.set_source_rgba(*rgba(color, 0.95))
+                cr.set_line_width(1.6)
+                cr.stroke()
+                cr.restore()
+            cr.restore()
+        if y_t is not None:
+            cr.save()
+            cr.set_line_width(1.3)
+            if self.over:
+                cr.set_source_rgba(*rgba(self.RED))
+            else:
+                cr.set_source_rgba(1, 1, 1, 0.5)
+                cr.set_dash([4, 3])
+            cr.move_to(1, round(y_t) + 0.5)
+            cr.line_to(w - 1, round(y_t) + 0.5)
+            cr.stroke()
+            cr.restore()
+        if len(self.points) >= 2 and pts:
+            last = coords[-1]
+            over = y_t is not None and last[1] < y_t
+            cr.arc(last[0] - 2, last[1], 2.4, 0, 6.2832)
+            cr.set_source_rgba(*rgba(self.RED if over else self.color))
+            cr.fill()
 
     @staticmethod
     def rounded(cr, x, y, w, h, r):
@@ -526,7 +570,16 @@ class Popup(Gtk.Window):
             text = f"{gib(s['mem_used'])} / {gib_text(s['mem_total'])}"
             if s.get("swap_used", 0) > 64 * 1024 ** 2:
                 text += f"  ·  {_('swap')} {gib_text(s['swap_used'])}"
-            m["ram"].set(text, series(lambda h: h["mem_used"] / h["mem_total"]))
+            limit = self.app.ram_threshold()
+            if limit:
+                cap, _need, name = limit
+                over = s["mem_used"] - cap
+                caption = (_("{model}: {over} too many in use", model=name, over=gib_text(over)) if over > 0 else
+                           _("{model} fits: {spare} to spare", model=name, spare=gib_text(-over)))
+                m["ram"].set(text, series(lambda h: h["mem_used"] / h["mem_total"]), cap / s["mem_total"], caption,
+                             over > 0)
+            else:
+                m["ram"].set(text, series(lambda h: h["mem_used"] / h["mem_total"]))
         parts = []
         if s.get("gpu_power") is not None:
             parts.append(f"SoC {s['gpu_power']:.0f} W")

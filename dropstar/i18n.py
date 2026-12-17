@@ -71,6 +71,8 @@ IT = {
         "{name} richiede circa {need} di memoria GPU, più del limite ({limit}).",
     "{what} (pid {pid}) is using the GPU: a second model may not fit.":
         "{what} (pid {pid}) sta usando la GPU: un secondo modello potrebbe non entrarci.",
+    "{model}: {over} too many in use": "{model}: {over} di troppo in uso",
+    "{model} fits: {spare} to spare": "{model} ci sta: {spare} di margine",
     "Little free memory": "Poca memoria libera",
     "{name} needs about {need} of free RAM, {free} are free: close some programs or it may run out of memory.":
         "{name} richiede circa {need} di RAM libera, ne sono liberi {free}: chiudi qualche programma o la memoria "

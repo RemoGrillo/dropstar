@@ -151,6 +151,22 @@ class App(Gtk.Application):
         avail = s.get("mem_avail", 0) / GIB
         return need - avail if avail and avail < need else 0
 
+    def ram_threshold(self):
+        """(bytes, GiB needed, model name): the most RAM that may be in use for the selected model to load, or None.
+        Nothing to check while ds4 runs the selected model as configured; while it runs something else (a change
+        waiting for the restart) the GPU memory it holds will be freed, so it counts as available."""
+        m = self.selected_model()
+        need = self.memory_need(m)
+        s = self.history[-1] if self.history else None
+        if not need or not s or not s.get("mem_total"):
+            return None
+        held = 0
+        if self.server.running:
+            if not self.pending_restart():
+                return None
+            held = s.get("proc_gpu_mem") or 0
+        return s["mem_total"] - need * GIB + held, need, m.name
+
     def model_label(self, m):
         # what decides whether it fits is the memory it keeps in the GPU, not the file (Qwen's n-grams stay on disk)
         label = f"{m.name}  ·  " + (f"{m.resident:.0f} GiB" if m.resident else f"{m.size / GIB:.0f} GiB")
@@ -292,8 +308,7 @@ class App(Gtk.Application):
             self.server.poll()
         if self.ticks % 5 == 0:
             self.scan_others()
-        if visible or (self.server.running and self.ticks % 2 == 0):
-            self.sample()
+        self.sample()          # always, once a second: the popup opens with the last minutes already in its graphs
         self.refresh(menu=False)
         return True
 

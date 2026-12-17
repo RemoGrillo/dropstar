@@ -51,6 +51,9 @@ StatusNotifierItem tray.
   the API address and start at login.
 - While ds4 works, the popup and the tooltip show what it is doing: reading the prompt (with progress) or
   generating, with the speed in tokens per second.
+- The RAM graph carries a threshold for the selected model: the most RAM that may be in use for it to load (its
+  weights, prefill buffers, KV cache and ROCm's 2 GiB reserve). Above it the graph turns red and the caption says how
+  many GiB are too many; below it, how much room is left.
 - Warns when a model needs more GPU memory than the system allows, when there is not enough free RAM to load it
   (on an APU the GPU memory is system RAM), and when another ds4 process is already using the GPU. If ds4 runs out
   of memory anyway, it says so plainly instead of showing ROCm's last log line.
