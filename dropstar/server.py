@@ -19,6 +19,7 @@ RE_LISTEN = re.compile(r"listening on (http://\S+)")
 RE_DECODE = re.compile(r"decoding chunk=([\d.]+) t/s avg=([\d.]+) t/s")
 RE_PREFILL = re.compile(r"chunk (\d+)/(\d+) \(([\d.]+)%\) chunk=[\d.]+ t/s avg=([\d.]+) t/s")
 RE_FINISH = re.compile(r" finish=(\S+)")
+RE_OOM = re.compile(r"out of memory|allocation refused|oom-kill|cannot allocate", re.I)
 RE_ERROR = re.compile(r"error|fail|cannot|can't|unable|out of memory|not enough|abort|fatal|denied|no such", re.I)
 IDLE_AFTER = 5          # seconds without generation lines: the request is over
 
@@ -71,6 +72,7 @@ class Server:
         self.last_speed = None            # average decode speed of the last reply
         self.last_activity = 0.0
         self.error = None
+        self.out_of_memory = False
         self.tail = collections.deque(maxlen=60)
         self.checking = False
         self.polling = False
@@ -114,6 +116,7 @@ class Server:
     # ---- control ----
     def start(self, argv, cwd, description):
         self.error, self.ready, self.starting, self.phase = None, False, True, None
+        self.out_of_memory = False
         self.started, self.load_seconds, self.last_speed = time.monotonic(), None, None
         self.argv, self.cwd = argv, cwd
         self.on_event("changed")
@@ -225,6 +228,7 @@ class Server:
             errors = [l for l in own if RE_ERROR.search(l)]
             text = (errors or exits or own or ["ds4-server exited"])[-1]
             self.error = re.sub(r"^\d{4} \d\d:\d\d:\d\d ", "", text.strip())[:240]
+            self.out_of_memory = any(RE_OOM.search(l) for l in lines)
             self.on_event("failed")
             self.on_event("changed")
         run(["journalctl", "--user", "-u", UNIT, "-n", "40", "-o", "cat", "--no-pager"], done)

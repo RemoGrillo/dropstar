@@ -103,7 +103,8 @@ class Sampler:
                 k, v = line.split(":", 1)
                 mem[k] = int(v.split()[0]) * 1024
         s["mem_total"] = mem.get("MemTotal", 0)
-        s["mem_used"] = s["mem_total"] - mem.get("MemAvailable", 0)
+        s["mem_avail"] = mem.get("MemAvailable", 0)
+        s["mem_used"] = s["mem_total"] - s["mem_avail"]
         s["swap_total"] = mem.get("SwapTotal", 0)
         s["swap_used"] = s["swap_total"] - mem.get("SwapFree", 0)
         # GPU

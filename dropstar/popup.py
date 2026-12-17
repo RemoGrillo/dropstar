@@ -9,7 +9,8 @@ import time
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Rsvg", "2.0")
-from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo, Rsvg
+gi.require_version("Graphene", "1.0")
+from gi.repository import Gdk, GLib, Graphene, Gtk, Pango, PangoCairo, Rsvg
 
 from . import icon
 from .i18n import _
@@ -21,12 +22,12 @@ except (ValueError, ImportError):
     LayerShell = None
 
 WIDTH = 384
-GAP = 8
+GAP = 6
 DESKTOPS = os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
 
 CSS = """
 window.dropstar { background: transparent; }
-.ds-card { background: rgba(17, 19, 25, 0.97); border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.09);
+.ds-card { background: rgb(17, 19, 25); border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.09);
            padding: 14px 16px 12px 16px; color: #e7eaf0; }
 .ds-title { font-weight: 800; font-size: 15px; letter-spacing: 0.4px; }
 .ds-status { font-size: 12px; color: rgba(231, 234, 240, 0.72); }
@@ -183,6 +184,8 @@ class Popup(Gtk.Window):
         self.add_css_class("dropstar")
         self.updating = False
         self.had_focus = False
+        self.popover_seen = 0.0
+        self.last_click = (0, 0)
         self.model_paths = []
         self.layer = bool(LayerShell and LayerShell.is_supported())
         provider = Gtk.CssProvider()
@@ -315,17 +318,16 @@ class Popup(Gtk.Window):
         h_edge = E.LEFT if horizontal == "left" else E.RIGHT
         LayerShell.set_anchor(self, v_edge, True)
         LayerShell.set_anchor(self, h_edge, True)
+        # the compositor already keeps layer surfaces clear of the panels (KWin does it for Plasma's panels too):
+        # the margin is just the gap from the panel's edge
         v_margin = h_margin = GAP
         if near:
             g = mon.get_geometry()
-            # Plasma's panels are not layer surfaces, so the compositor does not keep the popup clear of them:
-            # stay clear of the clicked icon instead. Layer-shell panels (DMS, Waybar) reserve their own space.
-            if "KDE" in DESKTOPS:
-                v_margin = (y - g.y if vertical == "top" else g.y + g.height - y) + 26
             centre = x - g.x - WIDTH / 2 if horizontal == "left" else g.x + g.width - x - WIDTH / 2
             h_margin = int(max(GAP, centre))
         LayerShell.set_margin(self, v_edge, int(v_margin))
         LayerShell.set_margin(self, h_edge, int(h_margin))
+        debug(f"placed {where} on {mon.get_connector() if mon else 'any'}: margins v={v_margin} h={h_margin}")
 
     @staticmethod
     def monitor_at(monitors, x, y):
@@ -344,6 +346,7 @@ class Popup(Gtk.Window):
 
     def toggle(self, x=0, y=0):
         debug(f"toggle at {x},{y} (layer-shell: {self.layer})")
+        self.last_click = (x, y)
         if self.get_visible():
             self.close_popup()
             return
@@ -351,6 +354,44 @@ class Popup(Gtk.Window):
         self.had_focus = False
         self.update()
         self.present()
+
+    def save_png(self, path, scale=2):
+        """Renders the popup as GTK draws it into a PNG (README screenshots: no desktop behind, corners transparent).
+        Right after a frame is painted: while something animates, the render nodes are dropped until the next one."""
+        hidden = not self.get_visible()
+        if hidden:                                          # show it for the time of the shot
+            self.place(*self.last_click)
+            self.update()
+            self.present()
+
+        def painted(clock):
+            clock.disconnect(self.shot_handler)
+            self.render_png(path, scale)
+            if hidden:
+                self.close_popup()
+
+        def mapped(*_a):
+            clock = self.get_frame_clock()
+            self.shot_handler = clock.connect("after-paint", painted)
+            self.queue_draw()
+            return False
+
+        GLib.timeout_add(300 if hidden else 0, mapped)
+
+    def render_png(self, path, scale):
+        paintable = Gtk.WidgetPaintable.new(self.get_child())
+        w, h = paintable.get_intrinsic_width(), paintable.get_intrinsic_height()      # with padding and border
+        debug(f"snapshot: visible={self.get_visible()} mapped={self.get_child().get_mapped()} size={w}x{h}")
+        if not (w and h):
+            return
+        snap = Gtk.Snapshot()
+        snap.scale(scale, scale)
+        paintable.snapshot(snap, w, h)
+        rect = Graphene.Rect()
+        rect.init(0, 0, w * scale, h * scale)
+        texture = self.get_renderer().render_texture(snap.to_node(), rect)
+        texture.save_to_png(path)
+        debug(f"saved {w * scale}x{h * scale} to {path}")
 
     def close_popup(self):
         self.set_visible(False)
@@ -360,7 +401,32 @@ class Popup(Gtk.Window):
         if self.is_active():
             self.had_focus = True
         elif self.had_focus and self.get_visible():
-            self.close_popup()
+            GLib.timeout_add(150, self.maybe_close)        # give a popover that took the focus the time to map
+
+    def open_popover(self, widget=None):
+        """A popover open inside the popup (the model list): it takes the keyboard focus, which is not a click
+        outside."""
+        widget = widget or self
+        child = widget.get_first_child()
+        while child:
+            if isinstance(child, Gtk.Popover) and child.get_mapped():
+                return True
+            if self.open_popover(child):
+                return True
+            child = child.get_next_sibling()
+        return False
+
+    def maybe_close(self):
+        if not self.get_visible() or self.is_active():
+            return False
+        if self.open_popover():
+            self.popover_seen = time.monotonic()
+        if time.monotonic() - self.popover_seen < 0.5:
+            # look again once the popover is gone: focus back here = keep open, elsewhere = a click outside
+            GLib.timeout_add(250, self.maybe_close)
+            return False
+        self.close_popup()
+        return False
 
     # ---- user actions ----
     def switched(self, sw, _p):

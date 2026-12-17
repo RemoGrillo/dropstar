@@ -145,7 +145,8 @@ class Menu:
     def clicked(self, i):
         action = self.actions.get(i)
         if action:
-            GLib.idle_add(lambda: (action(), self.refresh()) and False)
+            # default priority, not idle: while ds4 generates the main loop is busy with animations and log lines
+            GLib.idle_add(lambda: (action(), self.refresh()) and False, priority=GLib.PRIORITY_DEFAULT)
 
     def method(self, conn, sender, path, iface, name, param, inv):
         a = param.unpack()
@@ -239,6 +240,6 @@ class Tray:
         inv.return_value(None)
         if name == "Activate":
             x, y = param.unpack()
-            GLib.idle_add(lambda: self.app.toggle_popup(x, y) and False)
+            GLib.idle_add(lambda: self.app.toggle_popup(x, y) and False, priority=GLib.PRIORITY_DEFAULT)
         elif name == "SecondaryActivate":
-            GLib.idle_add(lambda: self.app.toggle_server() and False)
+            GLib.idle_add(lambda: self.app.toggle_server() and False, priority=GLib.PRIORITY_DEFAULT)

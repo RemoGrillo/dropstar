@@ -62,6 +62,12 @@ class App(Gtk.Application):
         self.scan_others()
         self.refresh()
         GLib.timeout_add(1000, self.tick)
+        if os.environ.get("DROPSTAR_DEBUG"):
+            # gdbus call --session --dest io.github.remogrillo.dropstar --object-path /io/github/remogrillo/dropstar
+            #   --method org.gtk.Actions.Activate snapshot "[<'/tmp/popup.png'>]" {}
+            action = Gio.SimpleAction.new("snapshot", GLib.VariantType("s"))
+            action.connect("activate", lambda _a, path: self.ensure_popup().save_png(path.unpack()))
+            self.add_action(action)
         for sig in (signal.SIGINT, signal.SIGTERM):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *a: self.quit() or False)
 
@@ -126,6 +132,25 @@ class App(Gtk.Application):
         limit = self.gpu_limit()
         return bool(model and model.resident and limit and model.resident * GIB > limit * 0.97)
 
+    def memory_need(self, model):
+        """GiB of free RAM ds4 needs to load the model: resident weights + prefill buffers + KV cache + the 2 GiB ROCm
+        leaves to the system. On an APU the GPU memory is system RAM. Buffers and KV follow what ds4 printed for
+        Qwen4 35B-A3B: 5.98 GiB of buffers for an 8192-token prefill chunk, 0.22 GiB of KV per 8K of context."""
+        if not (model and model.resident):
+            return None
+        ctx = int(self.conf.get("ctx", 32768))
+        chunk = int(server.option([str(a) for a in self.conf.get("extra_args", [])], "--prefill-chunk", default=8192))
+        return model.resident + 6.0 * min(chunk, ctx, 8192) / 8192 + 0.22 * ctx / 8192 + 2
+
+    def memory_short(self, model):
+        """GiB of RAM missing to load the model, or 0 (only before starting)."""
+        need = self.memory_need(model)
+        if not need or self.server.running:
+            return 0
+        s = self.history[-1] if self.history else self.sampler.sample()
+        avail = s.get("mem_avail", 0) / GIB
+        return need - avail if avail and avail < need else 0
+
     def model_label(self, m):
         # what decides whether it fits is the memory it keeps in the GPU, not the file (Qwen's n-grams stay on disk)
         label = f"{m.name}  ·  " + (f"{m.resident:.0f} GiB" if m.resident else f"{m.size / GIB:.0f} GiB")
@@ -143,7 +168,15 @@ class App(Gtk.Application):
         if not m:
             self.notifier.send("error", _("Could not start ds4"), _("No model selected"), urgent=True)
             return self.refresh()
+        self.sample()
+        if self.memory_short(m):
+            self.notifier.send("memory", _("Little free memory"), self.memory_text(m))
         self.server.start(self.argv_for(m), self.ds4_dir, f"ds4-server (Dropstar): {m.name}")
+
+    def memory_text(self, m):
+        s = self.history[-1] if self.history else {}
+        return _("{name} needs about {need} of free RAM, {free} are free: close some programs or it may run out of "
+                 "memory.", name=m.name, need=f"{self.memory_need(m):.0f} GiB", free=f"{s.get('mem_avail', 0) / GIB:.0f} GiB")
 
     def turn_off(self):
         self.server.stop()
@@ -225,12 +258,15 @@ class App(Gtk.Application):
                     f"Exec={shlex.quote(exe)} --background\nIcon={APP_ID}\nTerminal=false\n"
                     "X-GNOME-Autostart-enabled=true\nX-KDE-autostart-phase=2\n")
 
-    def toggle_popup(self, x=0, y=0):
+    def ensure_popup(self):
         if self.popup is None:
             from .popup import Popup
             self.popup = Popup(self)
+        return self.popup
+
+    def toggle_popup(self, x=0, y=0):
         self.sample()
-        self.popup.toggle(x, y)
+        self.ensure_popup().toggle(x, y)
 
     # ---- server events ----
     def server_event(self, kind):
@@ -240,8 +276,12 @@ class App(Gtk.Application):
                                _("{model}, loaded in {seconds} s. API: {url}", model=m.name if m else "?",
                                  seconds=self.server.load_seconds, url=self.server.url))
         elif kind in ("failed", "start-failed"):
+            body = self.server.error or ""
+            if self.server.out_of_memory:
+                body = _("Out of memory: ds4 was stopped. Close some programs or lower the context, then turn it on "
+                         "again.")
             self.notifier.send("state", _("ds4 stopped with an error") if kind == "failed" else _("Could not start ds4"),
-                               self.server.error or "", urgent=True)
+                               body, urgent=True)
         self.refresh()
 
     # ---- periodic work ----
@@ -329,12 +369,17 @@ class App(Gtk.Application):
         """(text, "warn"|"error") shown at the top of the popup, or (None, None)."""
         if not self.ds4_dir:
             return _("ds4-server was not found. Choose the ds4 folder from the tray menu."), "error"
+        if self.server.state == "error" and self.server.out_of_memory:
+            return _("Out of memory: ds4 was stopped. Close some programs or lower the context, then turn it on "
+                     "again.") + f"\n{self.server.error}", "error"
         if self.server.state == "error" and self.server.error:
             return self.server.error, "error"
         m = self.current_model()
         if self.too_big(m):
             return _("{name} needs about {need} of GPU memory, more than the limit ({limit}).", name=m.name,
                      need=f"{m.resident:.0f} GiB", limit=f"{self.gpu_limit() / GIB:.0f} GiB"), "warn"
+        if self.memory_short(m) and self.server.state == "off":
+            return self.memory_text(m), "warn"
         if self.others:
             pid, what = self.others[0]
             return _("{what} (pid {pid}) is using the GPU: a second model may not fit.", what=what, pid=pid), "warn"

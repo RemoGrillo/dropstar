@@ -71,6 +71,12 @@ IT = {
         "{name} richiede circa {need} di memoria GPU, più del limite ({limit}).",
     "{what} (pid {pid}) is using the GPU: a second model may not fit.":
         "{what} (pid {pid}) sta usando la GPU: un secondo modello potrebbe non entrarci.",
+    "Little free memory": "Poca memoria libera",
+    "{name} needs about {need} of free RAM, {free} are free: close some programs or it may run out of memory.":
+        "{name} richiede circa {need} di RAM libera, ne sono liberi {free}: chiudi qualche programma o la memoria "
+        "potrebbe esaurirsi.",
+    "Out of memory: ds4 was stopped. Close some programs or lower the context, then turn it on again.":
+        "Memoria esaurita: ds4 è stato fermato. Chiudi qualche programma o abbassa il contesto, poi riaccendilo.",
     "ds4 is ready": "ds4 è pronto",
     "{model}, loaded in {seconds} s. API: {url}": "{model}, caricato in {seconds} s. API: {url}",
     "ds4 stopped with an error": "ds4 si è fermato con un errore",
