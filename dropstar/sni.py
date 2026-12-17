@@ -225,7 +225,7 @@ class Tray:
 
     def property(self, conn, sender, path, iface, name):
         if name == "IconPixmap":
-            return GLib.Variant("a(iiay)", self.frames[self.frame % len(self.frames)])
+            return self.frames[self.frame % len(self.frames)]
         if name == "ToolTip":
             return GLib.Variant("(sa(iiay)ss)", ("", [], *self.tooltip))
         if name == "ItemIsMenu":

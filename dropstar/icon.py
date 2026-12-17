@@ -5,7 +5,7 @@ import math
 
 import gi
 gi.require_version("GdkPixbuf", "2.0")
-from gi.repository import GdkPixbuf
+from gi.repository import GdkPixbuf, GLib
 
 # a teardrop 50 units tall: tip at the top, round body below; the group tilts it towards the upper right
 DROP = "M32 5 C33.6 15.5 47 27 47 40 A15 15 0 0 1 17 40 C17 27 30.4 15.5 32 5 Z"
@@ -92,8 +92,18 @@ SIZES = (22, 32, 48, 64)
 _cache = {}
 
 
+def pixmap_variant(icons):
+    """The IconPixmap value (a(iiay)) built straight from the bytes. GLib.Variant("a(iiay)", icons) converts them one
+    at a time: ~100 ms for the four sizes, which at one frame every few hundred ms keeps a core busy."""
+    ay = GLib.VariantType.new("ay")
+    return GLib.Variant.new_array(GLib.VariantType.new("(iiay)"), [
+        GLib.Variant.new_tuple(GLib.Variant.new_int32(w), GLib.Variant.new_int32(h),
+                               GLib.Variant.new_from_bytes(ay, GLib.Bytes.new(data), True))
+        for w, h, data in icons])
+
+
 def tray_frames(state):
-    """The pixmaps of every animation frame of a state: [[(w, h, data) for each size] for each frame]."""
+    """Every animation frame of a state, as IconPixmap values ready for D-Bus (one per frame, all sizes in each)."""
     if state not in _cache:
-        _cache[state] = [[argb(state, s, f) for s in SIZES] for f in range(FRAMES.get(state, 1))]
+        _cache[state] = [pixmap_variant([argb(state, s, f) for s in SIZES]) for f in range(FRAMES.get(state, 1))]
     return _cache[state]
