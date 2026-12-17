@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+# Dropstar launcher: works from the git checkout (bin/../dropstar) and once installed (PREFIX/share/dropstar).
+import os
+import sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+for root in (os.path.join(here, ".."), os.path.join(here, "..", "share", "dropstar")):
+    if os.path.isfile(os.path.join(root, "dropstar", "__init__.py")):
+        sys.path.insert(0, os.path.realpath(root))
+        break
+
+from dropstar.main import main  # noqa: E402
+
+sys.exit(main())

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Dropstar
+GenericName=Local LLM control
+GenericName[it]=Controllo LLM locale
+Comment=Run ds4 (DwarfStar) from the tray and watch the system resources
+Comment[it]=Accendi ds4 (DwarfStar) dal tray e guarda le risorse del sistema
+Exec=dropstar
+Icon=io.github.remogrillo.dropstar
+Terminal=false
+Categories=Utility;System;Monitor;
+Keywords=llm;ds4;dwarfstar;ai;gpu;rocm;tray;
+StartupNotify=false
